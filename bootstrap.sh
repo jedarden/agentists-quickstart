@@ -6,11 +6,11 @@
 #
 set -euo pipefail
 
-START_SH_URL="https://raw.githubusercontent.com/jedarden/agentists-quickstart/main/start.sh"
+START_URL="https://raw.githubusercontent.com/jedarden/agentists-quickstart/main/start"
 BIN_DIR="$HOME/.local/bin"
 # Captured before this script exports BIN_DIR onto its own PATH below — used
 # at the end to tell whether the *parent* (invoking) shell can already find
-# start.sh, since this script's own PATH changes don't propagate back to it.
+# `start`, since this script's own PATH changes don't propagate back to it.
 INHERITED_PATH="$PATH"
 FORCE="${BOOTSTRAP_FORCE:-0}"
 [[ "${1:-}" == "--force" ]] && FORCE=1
@@ -100,53 +100,81 @@ fi
 
 log "wiring herdr's Claude Code integration..."
 herdr integration install claude \
-    || log "warning: 'herdr integration install claude' failed — start.sh still works, session-identity persistence won't."
+    || log "warning: 'herdr integration install claude' failed — start still works, session-identity persistence won't."
 log "wiring herdr's Codex integration..."
 herdr integration install codex \
-    || log "warning: 'herdr integration install codex' failed — start.sh still works, session-identity persistence won't."
+    || log "warning: 'herdr integration install codex' failed — start still works, session-identity persistence won't."
 
-# --- Passwordless sudo for OOM protection (start.sh uses this to protect
+# --- Passwordless sudo for OOM protection (start uses this to protect
 #     the herdr server process — losing it takes every pane down at once) ---
-log "granting passwordless 'choom' so start.sh can protect the herdr server from the OOM killer..."
+log "granting passwordless 'choom' so start can protect the herdr server from the OOM killer..."
 SUDOERS_FILE="/etc/sudoers.d/herdr-oom-protect"
 CHOOM_PATH="$(command -v choom || echo /usr/bin/choom)"
 echo "$(id -un) ALL=(root) NOPASSWD: ${CHOOM_PATH} -n -1000 -p *" | sudo tee "$SUDOERS_FILE" >/dev/null
 sudo chmod 440 "$SUDOERS_FILE"
 sudo visudo -cf "$SUDOERS_FILE" >/dev/null || err "generated sudoers rule failed validation — check $SUDOERS_FILE"
 
-# --- Install start.sh to a stable, on-PATH location ---
-mkdir -p "$BIN_DIR"
-if [[ -f "$(dirname "${BASH_SOURCE[0]}")/start.sh" ]]; then
-    cp "$(dirname "${BASH_SOURCE[0]}")/start.sh" "$BIN_DIR/start.sh"
-else
-    curl -fsSL "$START_SH_URL" -o "$BIN_DIR/start.sh"
+# --- Install `start` to a stable, on-PATH location ---
+# Use the sibling `start` only when this script is a real file (a checkout).
+# Piped from curl, BASH_SOURCE[0] is empty and dirname gives ".", which would
+# pick up whatever file called `start` happens to sit in the current directory.
+SRC_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+    SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fi
-chmod +x "$BIN_DIR/start.sh"
+mkdir -p "$BIN_DIR"
+if [[ -n "$SRC_DIR" && -f "$SRC_DIR/start" ]]; then
+    [[ "$SRC_DIR/start" -ef "$BIN_DIR/start" ]] || cp "$SRC_DIR/start" "$BIN_DIR/start"
+else
+    curl -fsSL "$START_URL" -o "$BIN_DIR/start"
+fi
+chmod +x "$BIN_DIR/start"
+
+# --- Migrate an earlier install that used ~/.local/bin/start.sh ---
+# Keep `start.sh` working as a symlink to `start`. The ~/.bashrc hook below is
+# rewritten, but if that can't happen (a customised bashrc), every new herdr
+# pane would otherwise try to exec a missing file and close immediately.
+if [[ -f "$BIN_DIR/start.sh" || -L "$BIN_DIR/start.sh" ]] \
+    && [[ "$(readlink "$BIN_DIR/start.sh" 2>/dev/null || true)" != "start" ]]; then
+    log "migrating $BIN_DIR/start.sh -> start (start.sh is now a symlink to it)..."
+    ln -sfn start "$BIN_DIR/start.sh"
+fi
 
 # --- Auto-launch the selected agent in every pane herdr creates ---
 # herdr sets HERDR_ENV (+ HERDR_PANE_ID/HERDR_TAB_ID/HERDR_WORKSPACE_ID) in
 # every pane it spawns. This hook makes each new pane immediately hand off to
-# start.sh, which reads the selection made before herdr launched and execs the
+# `start`, which reads the selection made before herdr launched and execs the
 # selected agent directly.
-BASHRC_HOOK='[[ -n "$HERDR_ENV" ]] && [[ $- == *i* ]] && exec "$HOME/.local/bin/start.sh"'
-if ! grep -qF "$BASHRC_HOOK" "$HOME/.bashrc" 2>/dev/null; then
+BASHRC="$HOME/.bashrc"
+OLD_BASHRC_HOOK='[[ -n "$HERDR_ENV" ]] && [[ $- == *i* ]] && exec "$HOME/.local/bin/start.sh"'
+BASHRC_HOOK='[[ -n "$HERDR_ENV" ]] && [[ $- == *i* ]] && exec "$HOME/.local/bin/start"'
+if grep -qxF "$OLD_BASHRC_HOOK" "$BASHRC" 2>/dev/null; then
+    # Replace only the exact line an earlier run wrote. Writing through cat
+    # keeps ~/.bashrc's permissions and any symlink (dotfile managers).
+    log "pointing the herdr auto-launch hook in ~/.bashrc at 'start'..."
+    tmp_bashrc="$(mktemp)"
+    awk -v old="$OLD_BASHRC_HOOK" -v new="$BASHRC_HOOK" '$0 == old { print new; next } { print }' "$BASHRC" >"$tmp_bashrc"
+    cat "$tmp_bashrc" >"$BASHRC"
+    rm -f "$tmp_bashrc"
+fi
+if ! grep -qF "$BASHRC_HOOK" "$BASHRC" 2>/dev/null; then
     log "adding herdr auto-launch hook to ~/.bashrc..."
     {
         echo ""
         echo "# agentists-quickstart: auto-launch selected agent in herdr-spawned panes"
         echo "$BASHRC_HOOK"
-    } >>"$HOME/.bashrc"
+    } >>"$BASHRC"
 fi
 
 log "done."
 case ":$INHERITED_PATH:" in
 *":$BIN_DIR:"*)
-    log "Run 'start.sh' to launch a session."
+    log "Run 'start claude' or 'start codex' to launch a session."
     ;;
 *)
     # First-ever run: ~/.local/bin didn't exist yet when this shell logged in,
     # so ~/.profile's PATH check skipped it. It'll be picked up on next login;
     # for right now, either of these works:
-    log "'$BIN_DIR' isn't on PATH in this shell yet. Run 'source ~/.profile' (or reconnect), then 'start.sh' works normally."
+    log "'$BIN_DIR' isn't on PATH in this shell yet. Run 'source ~/.profile' (or reconnect), then 'start claude' / 'start codex' works normally."
     ;;
 esac

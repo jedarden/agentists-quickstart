@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# start.sh — selects Claude Code or Codex and launches it inside herdr.
-# Run bootstrap.sh first. Safe to run repeatedly.
+# start — selects Claude Code or Codex and launches it inside herdr.
+# Run as a command: `start claude` or `start codex`.
+# Run bootstrap.sh first, which installs this as ~/.local/bin/start.
+# Safe to run repeatedly.
 set -euo pipefail
 
 export PATH="$HOME/.local/bin:$PATH"
@@ -8,20 +10,27 @@ export PATH="$HOME/.local/bin:$PATH"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/agentists-quickstart"
 AGENT_FILE="$STATE_DIR/selected-agent"
 AGENT=""
+POSITIONAL_AGENT=""
 
 usage() {
     cat <<'EOF'
-Usage: start.sh [--agent claude|codex]
-       start.sh --claude
-       start.sh --codex
+Usage: start [claude|codex]
+       start --agent claude|codex
+       start --claude | --codex
 
-With no option, an interactive terminal prompts for an agent. Use --agent (or
-one of the shortcuts) to skip the selection prompt, including from automation.
+With no agent, an interactive terminal prompts for one. Name the agent (or use
+--agent / a shortcut) to skip the prompt, including from automation. Naming an
+agent twice with different values is an error.
 EOF
 }
 
 while (($#)); do
     case "$1" in
+        claude | codex)
+            [[ -z "$POSITIONAL_AGENT" ]] || { echo "Agent given twice: $POSITIONAL_AGENT and $1." >&2; exit 2; }
+            POSITIONAL_AGENT="$1"
+            shift
+            ;;
         --agent)
             [[ $# -ge 2 ]] || { echo "--agent requires claude or codex." >&2; exit 2; }
             AGENT="$2"
@@ -39,13 +48,26 @@ while (($#)); do
             usage
             exit 0
             ;;
-        *)
+        -*)
             echo "Unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+        *)
+            echo "Unknown agent '$1'; expected claude or codex." >&2
             usage >&2
             exit 2
             ;;
     esac
 done
+
+if [[ -n "$POSITIONAL_AGENT" ]]; then
+    [[ -z "$AGENT" || "$AGENT" == "$POSITIONAL_AGENT" ]] || {
+        echo "Conflicting agents: '$POSITIONAL_AGENT' and --agent/shortcut '$AGENT'." >&2
+        exit 2
+    }
+    AGENT="$POSITIONAL_AGENT"
+fi
 
 choose_agent() {
     local choice
@@ -71,7 +93,7 @@ case "$AGENT" in
         elif [[ -t 0 && -t 1 ]]; then
             choose_agent
         else
-            echo "No interactive terminal. Specify --agent claude or --agent codex." >&2
+            echo "No interactive terminal. Run 'start claude' or 'start codex'." >&2
             exit 2
         fi
         ;;
@@ -83,7 +105,7 @@ esac
 
 case "$AGENT" in
     claude | codex) ;;
-    *) echo "Invalid agent saved in $AGENT_FILE; run with --agent claude or --agent codex." >&2; exit 2 ;;
+    *) echo "Invalid agent saved in $AGENT_FILE; run 'start claude' or 'start codex'." >&2; exit 2 ;;
 esac
 
 mkdir -p "$STATE_DIR"

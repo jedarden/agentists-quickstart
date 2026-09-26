@@ -1,7 +1,7 @@
 # agentists-quickstart
 
 Turns a bare Debian/Ubuntu VPS into a working Claude Code/Codex + [herdr](https://herdr.dev)
-coding environment. Two scripts, nothing else required.
+coding environment. One setup script and one command (`start`), nothing else required.
 
 ## Quick start
 
@@ -17,27 +17,26 @@ didn't exist yet when this shell logged in, so it isn't on `PATH` until the next
 rejoin a session, from any shell:
 
 ```bash
-start.sh
+start claude
+start codex
 ```
 
-This prompts for Claude Code or Codex. To skip the selection prompt, specify the
-agent explicitly:
+The selected agent also becomes the default for new Herdr panes. Run `start` with no
+agent in a terminal and it prompts instead. `start --agent claude` and the `--claude` /
+`--codex` shortcuts are equivalent to naming the agent.
 
-```bash
-start.sh --agent claude
-start.sh --agent codex
-```
+**Upgrading from an earlier install** (where this was `start.sh`): re-run `bootstrap.sh`.
+It installs `start`, repoints the `~/.bashrc` hook at it, and leaves `start.sh` as a
+symlink to `start` so nothing that still calls the old name breaks.
 
-`--claude` and `--codex` are equivalent shortcuts. The selected agent also becomes
-the default for new Herdr panes.
-
-## What each script does
+## What each piece does
 
 - **`bootstrap.sh`** — one-time setup. Installs Claude Code, Codex, and herdr, wires up
-  both Herdr agent integrations, and sets up `start.sh` + a passwordless-sudo rule it
-  needs for OOM protection. Safe to re-run — every step is idempotent.
-- **`start.sh`** — selects an agent and launches a session. Run from a plain terminal,
-  it launches/attaches Herdr and the selected agent runs inside it automatically.
+  both Herdr agent integrations, and installs the `start` command + a passwordless-sudo
+  rule it needs for OOM protection. Safe to re-run — every step is idempotent.
+- **`start`** — the command that selects an agent and launches a session. Run from a
+  plain terminal, it launches/attaches Herdr and the selected agent runs inside it
+  automatically.
 
 ## Not for your personal computer
 
